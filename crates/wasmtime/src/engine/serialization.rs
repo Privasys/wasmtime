@@ -204,6 +204,15 @@ impl Metadata<'_> {
     fn check_compatible(mut self, engine: &Engine) -> Result<()> {
         self.check_triple(engine)?;
         self.check_shared_flags(engine)?;
+        // Also in SGX: a .cwasm loaded at runtime is NOT covered by
+        // MRENCLAVE. This check catches a MISMATCHED artefact (built for CPU
+        // features the enclave lacks, whose code would raise #UD in the code
+        // pool and abort the whole enclave). It is no defence against a
+        // HOSTILE one: a crafted .cwasm declares whatever flags it likes.
+        // Trust in the artefact must come from the embedder's load path,
+        // before deserialization. Inside the enclave the features come
+        // from the trts CPU-feature cache (`is_x86_feature_detected!`); a
+        // flag it cannot test (avxvnni) refuses the module.
         self.check_isa_flags(engine)?;
         self.check_tunables(&engine.tunables())?;
         self.check_features(&engine.features())?;
@@ -222,6 +231,25 @@ impl Metadata<'_> {
             );
         }
 
+        // In SGX the engine's OS is the Teaclave target's, while the AOT
+        // compilers target x86_64-unknown-linux-gnu (System V ABI, the ABI
+        // the enclave uses). Accept exactly that; refuse any other OS (e.g. a
+        // Windows-ABI artefact would corrupt wasm/host calls). A runtime-
+        // loaded .cwasm is NOT covered by MRENCLAVE. Like the ISA-flags
+        // check, this catches a MISMATCHED artefact, never a hostile one: a
+        // crafted .cwasm declares whatever triple it likes. Trust in the
+        // artefact must come from the embedder's load path.
+        #[cfg(target_vendor = "teaclave")]
+        if !matches!(
+            module_target.operating_system,
+            target_lexicon::OperatingSystem::Linux | target_lexicon::OperatingSystem::Unknown
+        ) {
+            bail!(
+                "Module was compiled for operating system '{}'",
+                module_target.operating_system
+            );
+        }
+        #[cfg(not(target_vendor = "teaclave"))]
         if module_target.operating_system != engine_target.operating_system {
             bail!(
                 "Module was compiled for operating system '{}'",

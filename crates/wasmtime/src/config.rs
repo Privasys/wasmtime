@@ -4955,9 +4955,20 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
             "avx" => Some(std::is_x86_feature_detected!("avx")),
             "avx2" => Some(std::is_x86_feature_detected!("avx2")),
             "fma" => Some(std::is_x86_feature_detected!("fma")),
+            // Teaclave's `is_x86_feature_detected!` (the trts CPU-feature cache)
+            // has no AVX-VNNI bit: "cannot determine", so such modules are refused.
+            #[cfg(not(target_vendor = "teaclave"))]
             "avxvnni" => Some(std::is_x86_feature_detected!("avxvnni")),
+            #[cfg(not(target_vendor = "teaclave"))]
             "bmi1" => Some(std::is_x86_feature_detected!("bmi1")),
+            #[cfg(not(target_vendor = "teaclave"))]
             "bmi2" => Some(std::is_x86_feature_detected!("bmi2")),
+            // Teaclave's `is_x86_feature_detected!` answers false for "bmi1"
+            // and "bmi2". The SGX SDK's CPU-feature cache has one BMI bit,
+            // set only when CPUID reports both BMI1 (leaf 7 EBX bit 3) and
+            // BMI2 (bit 8), which Teaclave exposes as "bmi".
+            #[cfg(target_vendor = "teaclave")]
+            "bmi1" | "bmi2" => Some(std::is_x86_feature_detected!("bmi")),
             "avx512bitalg" => Some(std::is_x86_feature_detected!("avx512bitalg")),
             "avx512dq" => Some(std::is_x86_feature_detected!("avx512dq")),
             "avx512f" => Some(std::is_x86_feature_detected!("avx512f")),
